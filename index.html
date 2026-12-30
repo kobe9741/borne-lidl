@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Borne Lidl"><title>Borne Lidl Roubaix</title>
+<style>
+:root{color-scheme:light dark;--f:#f3f5f4;--c:#fff;--t:#17211d;--d:#5b6862;--l:#d8dfdb;--a:#0b6b4f;--ok:#0b6b4f;--ko:#a8372a;--h:11,107,79}
+@media(prefers-color-scheme:dark){:root{--f:#101513;--c:#1a211e;--t:#eaf0ed;--d:#9daba4;--l:#313b36;--a:#5cc9a2;--ok:#5cc9a2;--ko:#f08d7f;--h:92,201,162}}
+*{box-sizing:border-box}body{margin:0;background:var(--f);color:var(--t);font:17px/1.4 -apple-system,system-ui,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px 40px;max-width:560px;margin:auto}
+h1{font-size:24px;margin:4px 0}h2{font-size:19px;margin:28px 0 10px}p{margin:6px 0}.d{color:var(--d);font-size:14px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}.c{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px}
+.g{font-size:34px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}.m{font-size:19px;font-weight:650}.ok{color:var(--ok)}.ko{color:var(--ko)}
+select,input,button{font:inherit;color:var(--t);background:var(--c);border:1px solid var(--l);border-radius:10px;min-height:46px;padding:0 12px;width:100%}
+button{color:var(--a);font-weight:600;margin-top:10px}button[aria-pressed=true]{background:var(--a);color:var(--c)}
+table{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums}
+th{font-weight:500;color:var(--d)}td{height:32px;text-align:center;border-radius:4px;background:var(--c)}a{color:var(--a)}
+#top{padding-left:22px;margin:8px 0}
+</style></head><body>
+<h1>Borne Lidl</h1><p class="d">113 rue Horace Vernet, Roubaix</p>
+<h2>Maintenant</h2><div class="duo" id="live"></div><p class="d" id="age"></p>
+<button id="maj">Vérifier en direct</button>
+<p class="d"><a href="https://fr.chargemap.com/parking-lidl-73.html">Contrôler sur Chargemap</a></p>
+<h2>Chance qu'une borne soit libre</h2>
+<div class="duo"><select id="j" aria-label="Jour"></select><input id="h" type="time" aria-label="Heure"></div>
+<div class="duo" id="res" style="margin-top:10px"></div><p class="d" id="note"></p>
+<h2>Meilleurs moments</h2>
+<div class="duo"><button data-t="ac">22 kW</button><button data-t="dc">120 kW</button></div>
+<ol id="top"></ol><div id="carte"></div><p class="d" id="suivi"></p>
+<script src="model.js"></script><script>
+const J=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"],N={ac:"22 kW",dc:"120 kW"};
+const OUV=510,FERM=1170; // 8h30 - 19h30, du lundi au samedi
+const FLUX="https://www.data.gouv.fr/api/1/datasets/r/89185b1f-f958-4c5b-9282-399a66ecee97";
+const $=i=>document.getElementById(i),pc=x=>Math.round(x*100)+" %",hm=m=>Math.floor(m/60)+"h"+String(m%60).padStart(2,"0");
+let L=[],G={},type="ac";
+const ouvert=(j,m)=>j<6&&m>=OUV&&m<FERM;
+function live(etats,quand,direct){
+  $("live").innerHTML=["ac","dc"].map(t=>{
+    const e=TYPES[t].map(p=>etats[p]).filter(Boolean),lib=e.filter(x=>x==="libre").length,hs=e.filter(x=>x==="hs").length;
+    let s="Inconnu",c="";
+    if(lib){s=lib+(lib>1?" libres":" libre")+" sur 2";c="ok"}else if(e.length&&hs===e.length){s="Hors service";c="ko"}
+    else if(e.length===2&&!e.includes("inconnu")){s="Aucune libre";c="ko"}
+    return `<div class="c"><div class="d">${N[t]}</div><div class="m ${c}">${s}</div>${hs&&hs<e.length?`<div class="d">${hs} hors service</div>`:""}</div>`}).join("");
+  const a=Math.max(0,Math.round((Date.now()-quand)/6e4));
+  $("age").textContent=!quand?"Aucun relevé pour l'instant.":(direct?"Flux national, ":"Dernier relevé, ")+(a<120?`il y a ${a} min.`:`il y a ${Math.round(a/60)} h : trop ancien pour s'y fier.`);
+}
+function dernier(){const e={};let q=0;for(const l of L){e[l.pdc]=l.etat;q=Math.max(q,l.fin)}live(e,q,false)}
+function calc(){
+  const j=+$("j").value,[a,b]=($("h").value||"09:25").split(":"),m=a*60+ +b;
+  const r={ac:estimer(G.ac,j,m),dc:estimer(G.dc,j,m)};
+  $("res").innerHTML=["ac","dc"].map(t=>{const x=r[t];return `<div class="c"><div class="d">${N[t]}</div>`+(x.p===null
+    ?`<div class="m">Pas encore</div><div class="d">${x.jours} ${J[j].toLowerCase()}${x.jours>1?"s":""} sur 3 minimum</div>`
+    :`<div class="g">${pc(x.p)}</div><div class="d">entre ${pc(x.bas)} et ${pc(x.haut)}<br>${x.jours} ${J[j].toLowerCase()}s observés</div>`)+"</div>"}).join("");
+  $("note").textContent=ouvert(j,m)?"":"Magasin fermé à cette heure : le parking peut être inaccessible.";
+}
+function carte(){
+  document.querySelectorAll("[data-t]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===type));
+  const top=[];let h="<table><tr><th></th>"+J.slice(0,6).map(x=>`<th>${x.slice(0,3)}</th>`).join("")+"</tr>";
+  for(let m=OUV;m<FERM;m+=60){h+=`<tr><th>${hm(m)}</th>`;for(let j=0;j<6;j++){const x=estimer(G[type],j,m+30);
+    if(x.p===null)h+="<td>·</td>";else{top.push({j,m,...x});h+=`<td style="background:rgba(var(--h),${(x.p*.45).toFixed(2)})">${Math.round(x.p*100)}</td>`}}h+="</tr>"}
+  $("carte").innerHTML=h+"</table><p class='d'>Chance en %, par heure.</p>";
+  top.sort((a,b)=>b.bas-a.bas);
+  $("top").innerHTML=top.slice(0,3).map(x=>`<li>${J[x.j]}, ${hm(x.m)} à ${hm(x.m+60)} : ${pc(x.p)}</li>`).join("");
+  $("suivi").textContent=G[type].size?`${G[type].size} jours de relevés. Classement selon la borne basse de l'intervalle.`:"La collecte n'a pas encore commencé.";
+}
+$("maj").onclick=async()=>{const b=$("maj");b.disabled=true;b.textContent="Lecture du flux…";
+  try{const r=await fetch(FLUX,{cache:"no-store"});if(!r.ok)throw 0;const t=(await r.text()).split(/\r?\n/),c=t[0].replace(/^\uFEFF/,"").split(",").map(x=>x.replace(/"/g,""));
+    const i=n=>c.indexOf(n),e={},d={};let q=0;
+    for(const l of t){if(!l.includes("FRLDL"))continue;const v=l.split(",").map(x=>x.replace(/"/g,"")),p=v[i("id_pdc_itinerance")],k=Date.parse(v[i("horodatage")].replace(" ","T"));
+      if(!(k<=Date.now()+3e5))continue;q=Math.max(q,k);
+      if([...TYPES.ac,...TYPES.dc].includes(p)&&!(d[p]>k)){d[p]=k;e[p]=v[i("etat_pdc")]==="hors_service"?"hs":({libre:"libre",occupe:"occupe",reserve:"occupe"})[v[i("occupation_pdc")]]||"inconnu"}}
+    if(!q)throw 0;live(e,q,true);b.textContent="Vérifier en direct"}
+  catch{b.textContent="Direct indisponible, voir Chargemap"}b.disabled=false};
+document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{type=b.dataset.t;carte()});
+$("j").innerHTML=J.map((x,i)=>`<option value="${i}">${x}</option>`).join("");
+{const n=local(Date.now());$("j").value=jourSemaine(n.jour);$("h").value=String(Math.floor(n.min/60)).padStart(2,"0")+":"+String(n.min%60).padStart(2,"0")}
+$("j").onchange=$("h").onchange=calc;
+async function charger(){try{const r=await fetch("data/intervalles.csv?"+Date.now());if(r.ok)L=lireCSV(await r.text())}catch{}
+  G={ac:grille(L,"ac"),dc:grille(L,"dc")};dernier();calc();carte()}
+charger();document.addEventListener("visibilitychange",()=>{if(!document.hidden)charger()});
+</script></body></html>
